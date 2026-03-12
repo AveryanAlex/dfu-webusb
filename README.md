@@ -74,6 +74,14 @@ dfu.download_from_slice(firmware).await.expect("download failed");
 - **Caller-owned permission and configuration flow.** Device selection (`request_device`), opening, and permission prompts all live outside this crate. `DfuWebUsb` accepts an already-opened `webusb_web::OpenUsbDevice`, keeping the transport layer free of UI concerns.
 - **Explicit DFU descriptor input.** WebUSB does not reliably expose the DFU functional descriptor from the device's configuration. The caller must supply a `FunctionalDescriptor` directly, typically from known device documentation or a prior out-of-band read.
 
+## TypeScript / Browser
+
+A publish-ready TypeScript wrapper is available in [`packages/dfu-webusb`](packages/dfu-webusb). It compiles the Rust crate to WebAssembly and exposes a typed browser API for DFU firmware downloads over WebUSB.
+
+A working Vite example app lives in [`examples/basic`](examples/basic).
+
+See the [package README](packages/dfu-webusb/README.md) for setup instructions, API reference, and build commands.
+
 ## License
 
 MIT OR Apache-2.0
