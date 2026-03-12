@@ -1,0 +1,13 @@
+{
+  "private": true,
+  "scripts": {
+    "build": "pnpm -r run build",
+    "typecheck": "pnpm -r run typecheck",
+    "smoke:test": "playwright test",
+    "ci:js": "pnpm install --frozen-lockfile && pnpm build && pnpm smoke:test && pnpm --filter @averyanalex/dfu-webusb pack --pack-destination ../../.sisyphus/evidence/pack"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.58.2",
+    "@types/node": "^25.4.0"
+  }
+}
