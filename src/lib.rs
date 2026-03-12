@@ -1,5 +1,8 @@
 #![doc = include_str!("../README.md")]
 
+#[cfg(target_arch = "wasm32")]
+mod js_api;
+
 /// Async DFU type alias for the WebUSB backend.
 pub type DfuASync = dfu_core::asynchronous::DfuASync<DfuWebUsb, Error>;
 

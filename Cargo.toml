@@ -11,6 +11,9 @@ documentation = "https://docs.rs/dfu-webusb"
 keywords = ["dfu", "usb", "webusb", "wasm"]
 categories = ["hardware-support", "wasm", "api-bindings"]
 
+[lib]
+crate-type = ["cdylib", "rlib"]
+
 [dependencies]
 dfu-core = { version = "=0.10.0", features = ["async"] }
 webusb-web = "=0.4.2"
@@ -18,7 +21,26 @@ thiserror = "2"
 js-sys = "0.3"
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
-web-sys = { version = "0.3", features = ["Window", "WorkerGlobalScope"] }
+web-sys = { version = "0.3", features = [
+    "Window",
+    "WorkerGlobalScope",
+    # WebUSB types for the wasm-bindgen export layer (js_api.rs)
+    "Navigator",
+    "WorkerNavigator",
+    "Usb",
+    "UsbDevice",
+    "UsbConfiguration",
+    "UsbInterface",
+    "UsbAlternateInterface",
+    "UsbEndpoint",
+    "UsbControlTransferParameters",
+    "UsbRequestType",
+    "UsbRecipient",
+    "UsbDirection",
+    "UsbTransferStatus",
+    "UsbDeviceRequestOptions",
+    "UsbDeviceFilter",
+] }
 
 [dev-dependencies]
 bytes = "1"
