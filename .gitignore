@@ -15,3 +15,16 @@ target
 
 # Lock file (library crate)
 Cargo.lock
+
+# Node / pnpm
+node_modules/
+.pnpm-store/
+
+# TypeScript / build output
+packages/*/dist/
+packages/*/src/generated/
+examples/*/dist/
+
+# Playwright
+playwright-report/
+test-results/
