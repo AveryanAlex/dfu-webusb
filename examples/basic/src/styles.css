@@ -1,0 +1,66 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+}
+
+body {
+  font-family: system-ui, -apple-system, sans-serif;
+  line-height: 1.6;
+  color: #1a1a2e;
+  background: #f5f5f7;
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2rem;
+}
+
+#app {
+  max-width: 28rem;
+  width: 100%;
+  background: #fff;
+  border-radius: 0.75rem;
+  padding: 2.5rem;
+  box-shadow:
+    0 1px 3px rgb(0 0 0 / 0.08),
+    0 4px 24px rgb(0 0 0 / 0.04);
+}
+
+h1 {
+  font-size: 1.5rem;
+  font-weight: 700;
+  margin-bottom: 1rem;
+  letter-spacing: -0.02em;
+}
+
+[data-testid="status"] {
+  font-size: 0.9rem;
+  color: #555;
+  margin-bottom: 1.5rem;
+  min-height: 1.4em;
+}
+
+button {
+  appearance: none;
+  border: none;
+  background: #1a1a2e;
+  color: #fff;
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 600;
+  padding: 0.65rem 1.25rem;
+  border-radius: 0.5rem;
+  cursor: pointer;
+  transition: opacity 0.15s ease;
+}
+
+button:hover:not(:disabled) {
+  opacity: 0.85;
+}
+
+button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
