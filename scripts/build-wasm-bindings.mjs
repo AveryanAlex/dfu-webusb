@@ -21,9 +21,21 @@ const ROOT = resolve(__dirname, "..");
 
 const REQUIRED_VERSION = "0.2.114";
 const OUT_DIR = resolve(ROOT, "packages/dfu-webusb/src/generated");
+
+// Resolve the cargo target directory via `cargo metadata` so the script
+// works regardless of global or per-project target-dir overrides.
+function getCargoTargetDir() {
+  const meta = execFileSync("cargo", ["metadata", "--format-version", "1"], {
+    cwd: ROOT,
+    encoding: "utf-8",
+    stdio: ["pipe", "pipe", "inherit"],
+  });
+  return JSON.parse(meta).target_directory;
+}
+
 const WASM_ARTIFACT = resolve(
-  ROOT,
-  "target/wasm32-unknown-unknown/release/dfu_webusb.wasm",
+  getCargoTargetDir(),
+  "wasm32-unknown-unknown/release/dfu_webusb.wasm",
 );
 
 // Resolve wasm-bindgen binary: check PATH first, then ~/.cargo/bin
