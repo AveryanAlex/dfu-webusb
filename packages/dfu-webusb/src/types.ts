@@ -20,4 +20,5 @@ export interface DfuConnectOptions {
   interfaceNumber: number;
   alternateSetting: number;
   descriptor: DfuDescriptor;
+  protocol?: { kind: "interface-string" } | { kind: "stm32-dfuse" };
 }

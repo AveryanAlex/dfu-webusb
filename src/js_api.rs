@@ -19,6 +19,7 @@ export interface DfuConnectOptions {
   interfaceNumber: number;
   alternateSetting: number;
   descriptor: DfuDescriptor;
+  protocol?: { kind: "interface-string" } | { kind: "stm32-dfuse" };
 }
 "#;
 
@@ -40,11 +41,18 @@ fn get_bool(obj: &JsValue, key: &str) -> Result<bool, JsValue> {
         .ok_or_else(|| to_js_err(format!("field '{key}' must be a boolean")))
 }
 
-fn parse_options(options: &JsValue) -> Result<crate::DfuWebUsbOptions, JsValue> {
-    let interface_number = get_f64(options, "interfaceNumber")? as u8;
-    let alternate_setting = get_f64(options, "alternateSetting")? as u8;
+fn get_string(obj: &JsValue, key: &str) -> Result<String, JsValue> {
+    let val = js_sys::Reflect::get(obj, &JsValue::from_str(key))
+        .map_err(|_| to_js_err(format!("failed to read field '{key}'")))?;
+    val.as_string()
+        .ok_or_else(|| to_js_err(format!("field '{key}' must be a string")))
+}
 
-    let desc_val = js_sys::Reflect::get(options, &JsValue::from_str("descriptor"))
+fn parse_options(options_value: &JsValue) -> Result<crate::DfuWebUsbOptions, JsValue> {
+    let interface_number = get_f64(options_value, "interfaceNumber")? as u8;
+    let alternate_setting = get_f64(options_value, "alternateSetting")? as u8;
+
+    let desc_val = js_sys::Reflect::get(options_value, &JsValue::from_str("descriptor"))
         .map_err(|_| to_js_err("failed to read field 'descriptor'"))?;
     if desc_val.is_undefined() || desc_val.is_null() {
         return Err(to_js_err("field 'descriptor' is required"));
@@ -84,11 +92,19 @@ fn parse_options(options: &JsValue) -> Result<crate::DfuWebUsbOptions, JsValue> 
         dfu_version: (dfu_major, dfu_minor),
     };
 
-    Ok(crate::DfuWebUsbOptions::new(
-        interface_number,
-        alternate_setting,
-        descriptor,
-    ))
+    let mut options = crate::DfuWebUsbOptions::new(interface_number, alternate_setting, descriptor);
+
+    let protocol = js_sys::Reflect::get(options_value, &JsValue::from_str("protocol"))
+        .map_err(|_| to_js_err("failed to read field 'protocol'"))?;
+    if !protocol.is_undefined() && !protocol.is_null() {
+        match get_string(&protocol, "kind")?.as_str() {
+            "interface-string" => {}
+            "stm32-dfuse" => options = options.with_stm32_dfuse_protocol(),
+            other => return Err(to_js_err(format!("unsupported protocol kind '{other}'"))),
+        }
+    }
+
+    Ok(options)
 }
 
 #[wasm_bindgen]
@@ -101,11 +117,13 @@ impl DfuWebUsbSession {
     pub async fn download(&mut self, firmware: Vec<u8>) -> Result<(), JsValue> {
         let dfu = self
             .inner
-            .as_mut()
+            .take()
             .ok_or_else(|| to_js_err("session has already been consumed"))?;
-        dfu.download_from_slice(&firmware)
+        self.inner = dfu
+            .download_from_slice(&firmware)
             .await
-            .map_err(to_js_err)
+            .map_err(to_js_err)?;
+        Ok(())
     }
 }
 

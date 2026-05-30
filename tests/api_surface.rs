@@ -84,6 +84,17 @@ fn options_new_dfuse_descriptor_preserved() {
 }
 
 #[test]
+fn options_stm32_dfuse_uses_stm32_transfer_defaults() {
+    let opts = DfuWebUsbOptions::stm32_dfuse(0, 0);
+
+    assert_eq!(opts.interface_number, 0);
+    assert_eq!(opts.alternate_setting, 0);
+    assert_eq!(opts.descriptor.transfer_size, 2048);
+    assert_eq!(opts.descriptor.detach_timeout, 5000);
+    assert!(opts.descriptor.can_download);
+}
+
+#[test]
 fn error_from_io_error_not_found() {
     let io_err = std::io::Error::new(std::io::ErrorKind::NotFound, "device gone");
     let err: Error = io_err.into();
@@ -142,7 +153,7 @@ fn error_from_functional_descriptor_error() {
 
 #[test]
 fn error_display_io_message_passthrough() {
-    let io_err = std::io::Error::new(std::io::ErrorKind::Other, "no active USB configuration");
+    let io_err = std::io::Error::other("no active USB configuration");
     let err: Error = io_err.into();
     assert!(err.to_string().contains("no active USB configuration"));
 }
@@ -188,7 +199,7 @@ fn dfu_async_type_alias_exists() {
 
 #[test]
 fn error_conversions_are_distinct() {
-    let io_err: Error = std::io::Error::new(std::io::ErrorKind::Other, "io").into();
+    let io_err: Error = std::io::Error::other("io").into();
     let core_err: Error = dfu_core::Error::UnknownProtocol.into();
 
     let io_debug = format!("{io_err:?}");

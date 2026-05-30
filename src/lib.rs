@@ -4,7 +4,40 @@
 mod js_api;
 
 /// Async DFU type alias for the WebUSB backend.
-pub type DfuASync = dfu_core::asynchronous::DfuASync<DfuWebUsb, Error>;
+pub type DfuASync = dfu_core::asynchronous::DfuAsync<DfuWebUsb, Error>;
+
+const STM32_DFUSE_FLASH_BASE: u32 = 0x0800_0000;
+const STM32_DFUSE_ERASE_GRANULARITY: u32 = 16 * 1024;
+const STM32_DFUSE_FLASH_SIZE_2MB: u32 = 2 * 1024 * 1024;
+const STM32_DFUSE_TRANSFER_SIZE: u16 = 2048;
+
+/// How [`DfuWebUsb`] should derive the DFU protocol descriptor.
+pub enum DfuWebUsbProtocol {
+    /// Parse the active alternate interface string exposed by WebUSB.
+    ///
+    /// This is suitable for standards-compliant DfuSe devices that expose a
+    /// memory-layout string such as `@Internal Flash/0x08000000/...`.
+    InterfaceString,
+    /// Use an explicit protocol descriptor supplied by the caller.
+    ///
+    /// This is useful for browser/device combinations that expose a generic
+    /// interface string such as `STM32 BOOTLOADER` instead of the DfuSe memory
+    /// layout expected by `dfu-core`'s parser.
+    Explicit(dfu_core::DfuProtocol<dfu_core::memory_layout::MemoryLayout>),
+}
+
+impl DfuWebUsbProtocol {
+    fn resolve(
+        self,
+        interface_name: Option<&str>,
+        descriptor: &dfu_core::functional_descriptor::FunctionalDescriptor,
+    ) -> Result<dfu_core::DfuProtocol<dfu_core::memory_layout::MemoryLayout>, Error> {
+        match self {
+            Self::InterfaceString => build_protocol(interface_name, descriptor),
+            Self::Explicit(protocol) => Ok(protocol),
+        }
+    }
+}
 
 /// Options for constructing a [`DfuWebUsb`] backend.
 pub struct DfuWebUsbOptions {
@@ -14,6 +47,7 @@ pub struct DfuWebUsbOptions {
     pub alternate_setting: u8,
     /// DFU functional descriptor provided by the caller.
     pub descriptor: dfu_core::functional_descriptor::FunctionalDescriptor,
+    protocol: DfuWebUsbProtocol,
 }
 
 impl DfuWebUsbOptions {
@@ -27,11 +61,42 @@ impl DfuWebUsbOptions {
             interface_number,
             alternate_setting,
             descriptor,
+            protocol: DfuWebUsbProtocol::InterfaceString,
         }
+    }
+
+    /// Uses an explicit DFU protocol descriptor instead of parsing the WebUSB
+    /// alternate-interface string.
+    pub fn with_protocol(
+        mut self,
+        protocol: dfu_core::DfuProtocol<dfu_core::memory_layout::MemoryLayout>,
+    ) -> Self {
+        self.protocol = DfuWebUsbProtocol::Explicit(protocol);
+        self
+    }
+
+    /// Uses the built-in STM32 DfuSe memory layout.
+    pub fn with_stm32_dfuse_protocol(self) -> Self {
+        self.with_protocol(stm32_dfuse_protocol())
+    }
+
+    /// Creates options for STM32 ROM bootloader DfuSe flashing.
+    ///
+    /// STM32 WebUSB devices commonly expose the interface name as
+    /// `STM32 BOOTLOADER` instead of a DfuSe memory-layout string. These
+    /// options therefore use an explicit 2 MiB STM32 flash layout rather than
+    /// relying on interface-string parsing.
+    pub fn stm32_dfuse(interface_number: u8, alternate_setting: u8) -> Self {
+        Self::new(
+            interface_number,
+            alternate_setting,
+            stm32_dfuse_functional_descriptor(),
+        )
+        .with_stm32_dfuse_protocol()
     }
 }
 
-/// WebUSB DFU backend for use with [`dfu_core::asynchronous::DfuASync`].
+/// WebUSB DFU backend for use with [`dfu_core::asynchronous::DfuAsync`].
 pub struct DfuWebUsb {
     device: webusb_web::OpenUsbDevice,
     interface_number: u8,
@@ -64,7 +129,9 @@ impl DfuWebUsb {
             options.interface_number,
             options.alternate_setting,
         )?;
-        let protocol = build_protocol(interface_name.as_deref(), &options.descriptor)?;
+        let protocol = options
+            .protocol
+            .resolve(interface_name.as_deref(), &options.descriptor)?;
 
         Ok(Self {
             device,
@@ -77,7 +144,61 @@ impl DfuWebUsb {
 
     /// Converts this backend into an async DFU controller.
     pub fn into_async_dfu(self) -> DfuASync {
-        dfu_core::asynchronous::DfuASync::new(self)
+        dfu_core::asynchronous::DfuAsync::new(self)
+    }
+
+    /// Opens a browser [`web_sys::UsbDevice`] and constructs the WebUSB DFU
+    /// backend.
+    #[cfg(target_arch = "wasm32")]
+    pub async fn from_web_sys_device(
+        device: web_sys::UsbDevice,
+        options: DfuWebUsbOptions,
+    ) -> Result<Self, Error> {
+        let device: webusb_web::UsbDevice = device.into();
+        let open_device = device.open().await?;
+        Self::new(open_device, options).await
+    }
+}
+
+/// Returns the explicit STM32 DfuSe protocol used by STM32 ROM bootloaders.
+pub fn stm32_dfuse_protocol() -> dfu_core::DfuProtocol<dfu_core::memory_layout::MemoryLayout> {
+    dfuse_protocol(
+        STM32_DFUSE_FLASH_BASE,
+        STM32_DFUSE_FLASH_SIZE_2MB,
+        STM32_DFUSE_ERASE_GRANULARITY,
+    )
+}
+
+/// Builds an explicit DfuSe protocol from flash geometry.
+pub fn dfuse_protocol(
+    address: u32,
+    flash_size: u32,
+    erase_granularity: u32,
+) -> dfu_core::DfuProtocol<dfu_core::memory_layout::MemoryLayout> {
+    let page_count = (flash_size / erase_granularity) as usize;
+    let pages: Vec<dfu_core::memory_layout::MemoryPage> =
+        (0..page_count).map(|_| erase_granularity).collect();
+
+    dfu_core::DfuProtocol::Dfuse {
+        address,
+        memory_layout: dfu_core::memory_layout::MemoryLayout::from(pages),
+    }
+}
+
+/// Functional descriptor used by STM32 ROM bootloader DfuSe flashing.
+pub const fn stm32_dfuse_functional_descriptor()
+-> dfu_core::functional_descriptor::FunctionalDescriptor {
+    dfu_core::functional_descriptor::FunctionalDescriptor {
+        can_download: true,
+        can_upload: false,
+        manifestation_tolerant: false,
+        will_detach: true,
+        detach_timeout: 5000,
+        transfer_size: STM32_DFUSE_TRANSFER_SIZE,
+        // The explicit protocol above provides the DfuSe memory layout. Keep
+        // descriptor version at DFU 1.1 so callers never need a parseable DfuSe
+        // interface string for protocol construction.
+        dfu_version: (0x01, 0x01),
     }
 }
 
@@ -141,6 +262,7 @@ impl dfu_core::asynchronous::DfuAsyncIo for DfuWebUsb {
         unsafe {
             AssertSend::new(async move {
                 let data = device.control_transfer_in(&req, len as u16).await?;
+                let data = data.to_vec();
                 let copy_len = len.min(data.len());
                 buffer[..copy_len].copy_from_slice(&data[..copy_len]);
                 Ok(copy_len)
@@ -166,8 +288,8 @@ impl dfu_core::asynchronous::DfuAsyncIo for DfuWebUsb {
         }
     }
 
-    fn usb_reset(&mut self) -> impl core::future::Future<Output = Result<(), Error>> + Send {
-        let device = &self.device;
+    fn usb_reset(self) -> impl core::future::Future<Output = Result<(), Error>> + Send {
+        let device = self.device;
         // SAFETY: wasm32-unknown-unknown is single-threaded.
         unsafe {
             AssertSend::new(async move {
@@ -414,6 +536,38 @@ mod tests {
                 dfu_core::DfuProtocol::Dfuse { .. }
             ),
             "DfuSe should produce DfuProtocol::Dfuse"
+        );
+    }
+
+    #[test]
+    fn protocol_helper_dfuse_with_bootloader_interface_name_fails_when_parsed() {
+        let desc = dfuse_descriptor();
+        let result = build_protocol(Some("STM32 BOOTLOADER"), &desc);
+        assert!(
+            result.is_err(),
+            "generic STM32 bootloader names are not DfuSe memory-layout strings"
+        );
+    }
+
+    #[test]
+    fn stm32_dfuse_options_use_explicit_protocol_for_bootloader_interface_name() {
+        let opts = DfuWebUsbOptions::stm32_dfuse(0, 0);
+        let DfuWebUsbOptions {
+            descriptor,
+            protocol,
+            ..
+        } = opts;
+        let result = protocol.resolve(Some("STM32 BOOTLOADER"), &descriptor);
+
+        assert!(
+            matches!(
+                result,
+                Ok(dfu_core::DfuProtocol::Dfuse {
+                    address: 0x0800_0000,
+                    ..
+                })
+            ),
+            "explicit STM32 DfuSe protocol should not parse the WebUSB interface name"
         );
     }
 

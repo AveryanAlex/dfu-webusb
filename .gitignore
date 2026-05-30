@@ -28,3 +28,6 @@ examples/*/dist/
 # Playwright
 playwright-report/
 test-results/
+
+# Nix
+.direnv
