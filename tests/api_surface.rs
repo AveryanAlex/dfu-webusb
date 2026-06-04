@@ -197,6 +197,16 @@ fn dfu_async_type_alias_exists() {
     fn _accepts_dfu_async(_dfu: dfu_webusb::DfuASync) {}
 }
 
+fn _rust_api_exposes_webusb_device_types(
+    _usb: dfu_webusb::Usb,
+    device: dfu_webusb::UsbDevice,
+    _open_device: dfu_webusb::OpenUsbDevice,
+    _filter: dfu_webusb::UsbDeviceFilter,
+) {
+    let options = DfuWebUsbOptions::new(0, 0, dfu_1_1_descriptor());
+    std::mem::drop(dfu_webusb::DfuWebUsb::from_usb_device(device, options));
+}
+
 #[test]
 fn error_conversions_are_distinct() {
     let io_err: Error = std::io::Error::other("io").into();

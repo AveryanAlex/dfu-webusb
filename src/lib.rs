@@ -3,6 +3,8 @@
 #[cfg(all(target_arch = "wasm32", feature = "js-api"))]
 mod js_api;
 
+pub use webusb_web::{OpenUsbDevice, Usb, UsbDevice, UsbDeviceFilter};
+
 /// Async DFU type alias for the WebUSB backend.
 pub type DfuASync = dfu_core::asynchronous::DfuAsync<DfuWebUsb, Error>;
 
@@ -103,7 +105,7 @@ impl DfuWebUsbOptions {
 
 /// WebUSB DFU backend for use with [`dfu_core::asynchronous::DfuAsync`].
 pub struct DfuWebUsb {
-    device: webusb_web::OpenUsbDevice,
+    device: OpenUsbDevice,
     interface_number: u8,
     #[allow(dead_code)]
     alternate_setting: u8,
@@ -120,10 +122,7 @@ impl DfuWebUsb {
     ///
     /// The caller is responsible for opening the device and supplying the
     /// correct [`DfuWebUsbOptions`] (including the functional descriptor).
-    pub async fn new(
-        device: webusb_web::OpenUsbDevice,
-        options: DfuWebUsbOptions,
-    ) -> Result<Self, Error> {
+    pub async fn new(device: OpenUsbDevice, options: DfuWebUsbOptions) -> Result<Self, Error> {
         device.claim_interface(options.interface_number).await?;
         device
             .select_alternate_interface(options.interface_number, options.alternate_setting)
@@ -147,23 +146,24 @@ impl DfuWebUsb {
         })
     }
 
+    /// Opens an unopened WebUSB device and constructs the DFU backend.
+    ///
+    /// This is part of the Rust API and does not require the `js-api` feature.
+    /// The argument may be a [`UsbDevice`] or any type convertible into one,
+    /// including the browser `web_sys::UsbDevice` via `webusb-web`'s `From`
+    /// implementation.
+    pub async fn from_usb_device(
+        device: impl Into<UsbDevice>,
+        options: DfuWebUsbOptions,
+    ) -> Result<Self, Error> {
+        let device = device.into();
+        let open_device = device.open().await?;
+        Self::new(open_device, options).await
+    }
+
     /// Converts this backend into an async DFU controller.
     pub fn into_async_dfu(self) -> DfuASync {
         dfu_core::asynchronous::DfuAsync::new(self)
-    }
-
-    /// Opens a browser [`web_sys::UsbDevice`] and constructs the WebUSB DFU
-    /// backend.
-    ///
-    /// Available only on `wasm32` when the `js-api` feature is enabled.
-    #[cfg(all(target_arch = "wasm32", feature = "js-api"))]
-    pub async fn from_web_sys_device(
-        device: web_sys::UsbDevice,
-        options: DfuWebUsbOptions,
-    ) -> Result<Self, Error> {
-        let device: webusb_web::UsbDevice = device.into();
-        let open_device = device.open().await?;
-        Self::new(open_device, options).await
     }
 }
 
@@ -400,7 +400,7 @@ fn build_control_request(
 ///
 /// Returns the appropriate `Error` variant when the selected topology is absent.
 fn resolve_alternate_interface_name(
-    device: &webusb_web::UsbDevice,
+    device: &UsbDevice,
     interface_number: u8,
     alternate_setting: u8,
 ) -> Result<Option<String>, Error> {

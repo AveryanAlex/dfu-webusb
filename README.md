@@ -25,9 +25,9 @@ rustflags = ["--cfg=web_sys_unstable_apis"]
 
 ### Download firmware to a DFU device
 
-Device selection and permission prompts happen through
-[`webusb_web::Usb`](https://docs.rs/webusb-web) before this crate gets
-involved. You also supply the DFU
+Device selection and permission prompts happen through the Rust WebUSB API
+re-exported by this crate before the DFU backend gets involved. You also supply
+the DFU
 [`FunctionalDescriptor`](https://docs.rs/dfu-core/0.10.0/dfu_core/functional_descriptor/struct.FunctionalDescriptor.html)
 yourself, since WebUSB does not expose it reliably.
 
@@ -35,13 +35,12 @@ yourself, since WebUSB does not expose it reliably.
 # async fn flash_firmware() -> Result<(), Box<dyn std::error::Error>> {
 use dfu_core::functional_descriptor::FunctionalDescriptor;
 
-// 1. Obtain a device (outside dfu-webusb).
-let usb = webusb_web::Usb::new().expect("WebUSB not available");
+// 1. Obtain a device before constructing the DFU backend.
+let usb = dfu_webusb::Usb::new().expect("WebUSB not available");
 let device = usb
-    .request_device([webusb_web::UsbDeviceFilter::new().with_vendor_id(0x0483)])
+    .request_device([dfu_webusb::UsbDeviceFilter::new().with_vendor_id(0x0483)])
     .await
     .expect("no device selected");
-let open_device = device.open().await.expect("failed to open device");
 
 // 2. Build the functional descriptor from your device's known parameters.
 let descriptor = FunctionalDescriptor {
@@ -56,7 +55,7 @@ let descriptor = FunctionalDescriptor {
 
 // 3. Configure and create the DFU backend.
 let options = dfu_webusb::DfuWebUsbOptions::new(0, 0, descriptor);
-let backend = dfu_webusb::DfuWebUsb::new(open_device, options)
+let backend = dfu_webusb::DfuWebUsb::from_usb_device(device, options)
     .await
     .expect("DFU setup failed");
 
@@ -71,8 +70,9 @@ dfu.download_from_slice(firmware).await.expect("download failed");
 ## Design
 
 - **Async-only API.** The browser's WebUSB interface is inherently asynchronous. There's no sync wrapper because `wasm32-unknown-unknown` has no way to block.
-- **Caller-owned permission and configuration flow.** Device selection (`request_device`), opening, and permission prompts all live outside this crate. `DfuWebUsb` accepts an already-opened `webusb_web::OpenUsbDevice`, keeping the transport layer free of UI concerns.
+- **Caller-owned permission flow.** Device selection (`request_device`) and permission prompts stay in the caller's Rust browser code. `DfuWebUsb::from_usb_device` is a convenience for opening an unopened device, while `DfuWebUsb::new` still accepts an already-opened `OpenUsbDevice` for callers that need full control.
 - **Explicit DFU descriptor input.** WebUSB does not reliably expose the DFU functional descriptor from the device's configuration. The caller must supply a `FunctionalDescriptor` directly, typically from known device documentation or a prior out-of-band read.
+- **Separate JavaScript export layer.** The default crate is the Rust WebUSB/DFU API for `wasm32-unknown-unknown`. The `js-api` feature is only for `wasm-pack`/`wasm-bindgen` exports and generated TypeScript bindings.
 
 ## TypeScript / Browser
 
