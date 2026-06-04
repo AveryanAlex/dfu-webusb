@@ -9,9 +9,13 @@
   <body>
     <div id="app" data-testid="app-root">
       <h1>dfu-webusb</h1>
+      <p class="hint">
+        STM32 DfuSe demo for boards in ROM bootloader mode
+        (<code>0483:df11</code> / <code>STM32 BOOTLOADER</code>).
+      </p>
       <p data-testid="status">Initializing&hellip;</p>
       <button id="connect" data-testid="connect-button" disabled>
-        Connect USB Device
+        Connect STM32 DFU Device
       </button>
     </div>
     <script type="module" src="/src/main.ts"></script>

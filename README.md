@@ -76,7 +76,7 @@ dfu.download_from_slice(firmware).await.expect("download failed");
 
 ## TypeScript / Browser
 
-A publish-ready TypeScript wrapper is available in [`packages/dfu-webusb`](packages/dfu-webusb). It compiles the Rust crate to WebAssembly and exposes a typed browser API for DFU firmware downloads over WebUSB.
+A publish-ready browser package is available in [`packages/dfu-webusb`](packages/dfu-webusb). Its JavaScript and TypeScript declarations are generated directly by `wasm-pack`, which enables the crate's `js-api` feature for the wasm-bindgen export layer. The package includes STM32 ROM DfuSe helpers for the common `0483:df11` / `STM32 BOOTLOADER` recovery flow.
 
 A working Vite example app lives in [`examples/basic`](examples/basic).
 

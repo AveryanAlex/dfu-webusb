@@ -1,8 +1,9 @@
 import "./styles.css";
-import {
-  init,
-  isWebUsbSupported,
-  requestAndConnect,
+import init, {
+  connectUsbDevice,
+  isStm32DfuDevice,
+  stm32DfuDeviceFilter,
+  stm32DfuseConnectOptions,
 } from "@averyanalex/dfu-webusb";
 
 const app = document.getElementById("app")!;
@@ -12,6 +13,14 @@ const status = document.querySelector<HTMLParagraphElement>(
 const connectBtn = document.querySelector<HTMLButtonElement>(
   '[data-testid="connect-button"]',
 )!;
+
+function isWebUsbSupported(): boolean {
+  return (
+    typeof navigator !== "undefined" &&
+    navigator.usb !== undefined &&
+    navigator.usb !== null
+  );
+}
 
 async function bootstrap(): Promise<void> {
   try {
@@ -35,7 +44,7 @@ async function bootstrap(): Promise<void> {
     return;
   }
 
-  status.textContent = "Ready. Connect a DFU device to get started.";
+  status.textContent = "Ready. Put an STM32 board in DFU mode and connect it.";
   connectBtn.disabled = false;
 }
 
@@ -44,22 +53,22 @@ connectBtn.addEventListener("click", async () => {
   status.textContent = "Requesting device\u2026";
 
   try {
-    const session = await requestAndConnect({
-      filters: [{ vendorId: 0x0483 }],
-      interfaceNumber: 0,
-      alternateSetting: 0,
-      descriptor: {
-        canDownload: true,
-        canUpload: false,
-        manifestationTolerant: false,
-        willDetach: true,
-        detachTimeout: 255,
-        transferSize: 1024,
-        dfuVersion: [1, 16],
-      },
+    const device = await navigator.usb.requestDevice({
+      filters: [stm32DfuDeviceFilter()],
     });
+    if (!isStm32DfuDevice(device)) {
+      throw new Error("Selected device is not the STM32 DFU bootloader (0483:df11)");
+    }
 
-    status.textContent = "Connected! Session ready.";
+    // IronWing uses these STM32 DfuSe defaults for the ROM bootloader:
+    // interface 0, alternate 0, 2048-byte transfers, and an explicit 2 MiB
+    // DfuSe flash layout because WebUSB often exposes only "STM32 BOOTLOADER"
+    // instead of a parseable DfuSe memory-layout string.
+    const options = stm32DfuseConnectOptions(0, 0);
+
+    const session = await connectUsbDevice(device, options);
+
+    status.textContent = "Connected to STM32 DFU bootloader. Session ready.";
     void session;
   } catch (err) {
     status.textContent = `Error: ${err instanceof Error ? err.message : err}`;

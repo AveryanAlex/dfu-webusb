@@ -2,7 +2,7 @@
   "name": "@averyanalex/dfu-webusb",
   "version": "0.1.0",
   "type": "module",
-  "description": "TypeScript wrapper for dfu-webusb (WebUSB DFU backend)",
+  "description": "wasm-pack generated browser bindings for dfu-webusb",
   "license": "MIT OR Apache-2.0",
   "repository": {
     "type": "git",
@@ -11,24 +11,20 @@
   },
   "exports": {
     ".": {
-      "import": "./dist/index.js",
-      "types": "./dist/index.d.ts"
+      "import": "./dist/dfu_webusb.js",
+      "types": "./dist/dfu_webusb.d.ts"
     }
   },
-  "types": "./dist/index.d.ts",
+  "types": "./dist/dfu_webusb.d.ts",
   "files": [
     "dist",
     "README.md"
   ],
   "scripts": {
-    "build:wasm": "node ../../scripts/build-wasm-bindings.mjs",
-    "build:ts": "tsc",
-    "build": "pnpm run build:wasm && pnpm run build:ts && node ../../scripts/copy-wasm-assets.mjs",
-    "typecheck": "tsc --noEmit",
+    "build": "rm -rf dist && wasm-pack build ../.. --target web --out-dir packages/dfu-webusb/dist --out-name dfu_webusb --no-pack -- --features js-api && rm -f dist/.gitignore",
     "clean": "rm -rf dist"
   },
   "devDependencies": {
-    "@types/w3c-web-usb": "^1.0.13",
-    "typescript": "^5.9.3"
+    "wasm-pack": "^0.15.0"
   }
 }

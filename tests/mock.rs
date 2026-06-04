@@ -1,4 +1,4 @@
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use bytes::{Buf, BufMut};
 use dfu_core::{
@@ -89,7 +89,7 @@ impl MockIOBuilder {
             dfu_version,
         };
 
-        let inner = Mutex::new(MockIOInner {
+        let inner = Arc::new(Mutex::new(MockIOInner {
             state: State::DfuIdle,
             status: Status::Ok,
             download: Vec::new(),
@@ -98,13 +98,13 @@ impl MockIOBuilder {
             busy: 0,
             was_reset: false,
             saw_incomplete_write: false,
-        });
+        }));
 
         let address = self.address;
 
         MockIO {
             functional_descriptor,
-            protocol,
+            protocol: Arc::new(protocol),
             inner,
             address,
         }
@@ -124,18 +124,27 @@ struct MockIOInner {
 
 pub struct MockIO {
     functional_descriptor: FunctionalDescriptor,
-    protocol: DfuProtocol<MemoryLayout>,
-    inner: Mutex<MockIOInner>,
+    protocol: Arc<DfuProtocol<MemoryLayout>>,
+    inner: Arc<Mutex<MockIOInner>>,
     address: Option<u32>,
+}
+
+impl Clone for MockIO {
+    fn clone(&self) -> Self {
+        Self {
+            functional_descriptor: self.functional_descriptor,
+            protocol: Arc::clone(&self.protocol),
+            inner: Arc::clone(&self.inner),
+            address: self.address,
+        }
+    }
 }
 
 impl MockIO {
     pub fn size(&self) -> u32 {
-        match self.protocol {
+        match self.protocol.as_ref() {
             DfuProtocol::Dfu => 128,
-            DfuProtocol::Dfuse {
-                ref memory_layout, ..
-            } => memory_layout.iter().sum(),
+            DfuProtocol::Dfuse { memory_layout, .. } => memory_layout.iter().sum(),
         }
     }
 
@@ -144,11 +153,9 @@ impl MockIO {
     }
 
     fn erase_page(&self, address: u32) {
-        let m = match self.protocol {
+        let m = match self.protocol.as_ref() {
             DfuProtocol::Dfu => unreachable!(),
-            DfuProtocol::Dfuse {
-                ref memory_layout, ..
-            } => memory_layout,
+            DfuProtocol::Dfuse { memory_layout, .. } => memory_layout,
         };
 
         let mut offset = address;
@@ -258,13 +265,13 @@ impl MockIO {
     }
 
     fn download_request(&self, blocknum: u16, buffer: &[u8]) {
-        match self.protocol {
+        match self.protocol.as_ref() {
             DfuProtocol::Dfu => self.download_request_dfu(blocknum, buffer),
             DfuProtocol::Dfuse { .. } => self.download_request_dfuse(blocknum, buffer),
         }
     }
 
-    pub fn downloaded(self) -> Vec<u8> {
+    pub fn downloaded(&self) -> Vec<u8> {
         self.inner.lock().unwrap().download.clone()
     }
 
@@ -366,7 +373,7 @@ impl DfuIo for MockIO {
         }
     }
 
-    fn usb_reset(&mut self) -> Result<Self::Reset, Self::Error> {
+    fn usb_reset(self) -> Result<Self::Reset, Self::Error> {
         self.inner.lock().unwrap().was_reset = true;
         assert_eq!(
             self.state(),
@@ -383,7 +390,7 @@ impl DfuIo for MockIO {
     }
 
     fn protocol(&self) -> &dfu_core::DfuProtocol<Self::MemoryLayout> {
-        &self.protocol
+        self.protocol.as_ref()
     }
 }
 
@@ -414,7 +421,7 @@ impl dfu_core::asynchronous::DfuAsyncIo for MockIO {
         DfuIo::write_control(self, request_type, request, value, buffer)
     }
 
-    async fn usb_reset(&mut self) -> Result<Self::Reset, Self::Error> {
+    async fn usb_reset(self) -> Result<Self::Reset, Self::Error> {
         DfuIo::usb_reset(self)
     }
 

@@ -65,23 +65,26 @@ async fn test_simple_download(mock: MockIO) {
     }
 
     let cursor = TestCursor::new(&firmware);
-    let mut dfu = dfu_core::asynchronous::DfuASync::new(mock);
+    let observer = mock.clone();
+    let mut dfu = dfu_core::asynchronous::DfuAsync::new(mock);
 
     if let Some(address) = address {
         dfu.override_address(address);
     }
 
-    dfu.download(cursor, firmware.len() as u32).await.unwrap();
-    let mock = dfu.into_inner();
+    let dfu = dfu.download(cursor, firmware.len() as u32).await.unwrap();
+    if let Some(dfu) = dfu {
+        let _ = dfu.into_inner();
+    }
 
-    let descriptor = mock.functional_descriptor();
+    let descriptor = observer.functional_descriptor();
 
     assert_eq!(
-        mock.was_reset(),
+        observer.was_reset(),
         !descriptor.manifestation_tolerant && !descriptor.will_detach
     );
-    assert!(mock.completed());
-    assert_eq!(firmware, mock.downloaded().as_slice());
+    assert!(observer.completed());
+    assert_eq!(firmware, observer.downloaded());
 }
 
 #[test]

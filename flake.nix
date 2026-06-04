@@ -30,18 +30,6 @@
           ];
           targets = [ "wasm32-unknown-unknown" ];
         };
-
-        wasmBindgenCli = pkgs.rustPlatform.buildRustPackage rec {
-          pname = "wasm-bindgen-cli";
-          version = "0.2.114";
-
-          src = pkgs.fetchCrate {
-            inherit pname version;
-            hash = "sha256-xrCym+rFY6EUQFWyWl6OPA+LtftpUAE5pIaElAIVqW0=";
-          };
-
-          cargoHash = "sha256-Z8+dUXPQq7S+Q7DWNr2Y9d8GMuEdSnq00quUR0wDNPM=";
-        };
       in
       {
         devShells.default = pkgs.mkShell {
@@ -53,7 +41,7 @@
             pkgs.nodejs_24
             pkgs.pnpm
             pkgs.binaryen
-            wasmBindgenCli
+            pkgs.wasm-pack
           ];
 
           RUST_SRC_PATH = "${rustToolchain}/lib/rustlib/src/rust/library";

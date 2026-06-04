@@ -2,7 +2,7 @@
   "private": true,
   "scripts": {
     "build": "pnpm -r run build",
-    "typecheck": "pnpm -r run typecheck",
+    "typecheck": "pnpm --filter @averyanalex/dfu-webusb build && pnpm --filter @averyanalex/dfu-webusb-example run typecheck",
     "smoke:test": "playwright test",
     "ci:js": "pnpm install --frozen-lockfile && pnpm build && pnpm smoke:test && pnpm --filter @averyanalex/dfu-webusb pack --pack-destination ../../.sisyphus/evidence/pack"
   },

@@ -1,10 +1,15 @@
 #![doc = include_str!("../README.md")]
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(all(target_arch = "wasm32", feature = "js-api"))]
 mod js_api;
 
 /// Async DFU type alias for the WebUSB backend.
 pub type DfuASync = dfu_core::asynchronous::DfuAsync<DfuWebUsb, Error>;
+
+/// STMicroelectronics USB vendor ID used by STM32 ROM DFU bootloaders.
+pub const STM32_DFU_VENDOR_ID: u16 = 0x0483;
+/// USB product ID used by STM32 ROM DFU bootloaders.
+pub const STM32_DFU_PRODUCT_ID: u16 = 0xdf11;
 
 const STM32_DFUSE_FLASH_BASE: u32 = 0x0800_0000;
 const STM32_DFUSE_ERASE_GRANULARITY: u32 = 16 * 1024;
@@ -149,7 +154,9 @@ impl DfuWebUsb {
 
     /// Opens a browser [`web_sys::UsbDevice`] and constructs the WebUSB DFU
     /// backend.
-    #[cfg(target_arch = "wasm32")]
+    ///
+    /// Available only on `wasm32` when the `js-api` feature is enabled.
+    #[cfg(all(target_arch = "wasm32", feature = "js-api"))]
     pub async fn from_web_sys_device(
         device: web_sys::UsbDevice,
         options: DfuWebUsbOptions,
@@ -303,8 +310,10 @@ impl dfu_core::asynchronous::DfuAsyncIo for DfuWebUsb {
         &self,
         duration: std::time::Duration,
     ) -> impl core::future::Future<Output = ()> + Send {
+        let millis = duration.as_millis().min(i32::MAX as u128) as u32;
+
         // SAFETY: wasm32-unknown-unknown is single-threaded.
-        unsafe { AssertSend::new(wasm_sleep(duration)) }
+        unsafe { AssertSend::new(gloo_timers::future::TimeoutFuture::new(millis)) }
     }
 
     fn protocol(&self) -> &dfu_core::DfuProtocol<Self::MemoryLayout> {
@@ -410,39 +419,6 @@ fn resolve_alternate_interface_name(
             alternate_setting,
         })?;
     Ok(alt.interface_name.clone())
-}
-
-/// Sleeps for the given duration using the browser's `setTimeout`.
-///
-/// Detects the current global scope (`Window` or `WorkerGlobalScope`) and
-/// constructs a [`js_sys::Promise`] that resolves after the specified delay.
-/// The delay is clamped to [`i32::MAX`] milliseconds before passing to JS.
-///
-/// This helper exists solely to satisfy [`dfu_core::asynchronous::DfuAsyncIo::sleep`]
-/// and must not become a public API.
-async fn wasm_sleep(duration: std::time::Duration) {
-    use wasm_bindgen::JsCast;
-
-    let millis = duration.as_millis().min(i32::MAX as u128) as i32;
-
-    let promise = js_sys::Promise::new(&mut |resolve, _reject| {
-        let global = js_sys::global();
-
-        if let Some(window) = global.dyn_ref::<web_sys::Window>() {
-            window
-                .set_timeout_with_callback_and_timeout_and_arguments_0(&resolve, millis)
-                .expect("setTimeout failed on Window");
-        } else if let Some(worker) = global.dyn_ref::<web_sys::WorkerGlobalScope>() {
-            worker
-                .set_timeout_with_callback_and_timeout_and_arguments_0(&resolve, millis)
-                .expect("setTimeout failed on WorkerGlobalScope");
-        } else {
-            // Resolve immediately in unsupported environments.
-            resolve.call0(&wasm_bindgen::JsValue::NULL).ok();
-        }
-    });
-
-    let _ = wasm_bindgen_futures::JsFuture::from(promise).await;
 }
 
 /// Builds a [`dfu_core::DfuProtocol`] from an optional interface name and a

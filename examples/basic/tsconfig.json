@@ -5,7 +5,7 @@
     "module": "ESNext",
     "moduleResolution": "bundler",
     "lib": ["ESNext", "DOM"],
-    "types": ["vite/client"],
+    "types": ["vite/client", "w3c-web-usb"],
     "declaration": false,
     "declarationMap": false,
     "sourceMap": false

@@ -1,6 +1,6 @@
 # @averyanalex/dfu-webusb
 
-TypeScript wrapper for the Rust [`dfu-webusb`](https://crates.io/crates/dfu-webusb) crate, compiled to WebAssembly via `wasm-bindgen`. Provides a typed browser API for DFU firmware downloads over WebUSB.
+Browser WebAssembly package for the Rust [`dfu-webusb`](https://crates.io/crates/dfu-webusb) crate. The published API is the direct `wasm-pack --target web` output.
 
 ## Prerequisites
 
@@ -9,10 +9,7 @@ TypeScript wrapper for the Rust [`dfu-webusb`](https://crates.io/crates/dfu-webu
   ```sh
   rustup target add wasm32-unknown-unknown
   ```
-- `wasm-bindgen-cli` pinned to **0.2.114** (must match the `wasm-bindgen` version in `Cargo.lock`):
-  ```sh
-  cargo install wasm-bindgen-cli --version 0.2.114 --locked
-  ```
+- `wasm-pack` is installed from this package's dev dependencies by `pnpm install`.
 
 ## Building from source
 
@@ -23,127 +20,104 @@ pnpm install --frozen-lockfile
 pnpm build
 ```
 
-This runs the full pipeline: Rust compilation to wasm, `wasm-bindgen --target web` code generation, TypeScript compilation, and asset copying.
-
-To build only this package:
-
-```sh
-pnpm --filter @averyanalex/dfu-webusb build
-```
+This runs `wasm-pack build --target web` with the crate's `js-api` feature enabled and writes the generated JS, TypeScript declarations, and WASM binary to `dist/`.
 
 ## API
 
-The package exports two layers: a core wrapper and convenience helpers.
+### STM32 DfuSe ROM bootloader
 
-### WASM initialization
-
-You **must** call and await `init()` before using any other function. Both `connect()` and `requestAndConnect()` call `init()` internally, so explicit initialization is only needed if you want to control timing (e.g., during app startup).
+The STM32 ROM bootloader commonly appears as USB `0483:df11` with product name
+`STM32 BOOTLOADER`. Some browsers expose that plain interface string instead of
+the DfuSe memory-layout string that `dfu-core` can parse, so the package exports
+the same workaround used by IronWing: explicit STM32 DfuSe options for internal
+flash at `0x08000000`, 2 MiB size, 16 KiB erase granularity, and 2048-byte DFU
+transfers.
 
 ```typescript
-import { init } from "@averyanalex/dfu-webusb";
+import init, {
+  connectUsbDevice,
+  isStm32DfuDevice,
+  stm32DfuDeviceFilter,
+  stm32DfuseConnectOptions,
+} from "@averyanalex/dfu-webusb";
 
 await init();
+
+const device = await navigator.usb.requestDevice({
+  filters: [stm32DfuDeviceFilter()],
+});
+
+if (!isStm32DfuDevice(device)) {
+  throw new Error("Selected device is not the STM32 DFU bootloader");
+}
+
+const options = stm32DfuseConnectOptions(0, 0);
+const session = await connectUsbDevice(device, options);
+await session.download(new Uint8Array(firmwareBuffer));
+session.free();
 ```
 
-Pass a custom URL or `Response` to override where the `.wasm` binary is loaded from:
+For the common `interfaceNumber = 0` / `alternateSetting = 0` ROM bootloader
+case, you can use the direct helper instead:
+
+```typescript
+import init, { connectStm32DfuseDevice, stm32DfuDeviceFilter } from "@averyanalex/dfu-webusb";
+
+await init();
+const device = await navigator.usb.requestDevice({
+  filters: [stm32DfuDeviceFilter()],
+});
+const session = await connectStm32DfuseDevice(device, 0, 0);
+```
+
+If you prefer constructing options manually, `protocol: { kind: "stm32-dfuse" }`
+enables the explicit DfuSe memory layout. The `descriptor` can be omitted for
+this protocol, in which case the STM32 defaults are used:
+
+```typescript
+const session = await connectUsbDevice(device, {
+  interfaceNumber: 0,
+  alternateSetting: 0,
+  protocol: { kind: "stm32-dfuse" },
+});
+```
+
+### Initialization
+
+Pass a custom URL, `Response`, bytes, or `WebAssembly.Module` to override where the `.wasm` binary is loaded from:
 
 ```typescript
 await init(new URL("./dfu_webusb_bg.wasm", import.meta.url));
 ```
 
-### Core: `connect`
-
-Accepts an already-selected `USBDevice` and connection options. Returns a `DfuSession`.
-
-```typescript
-import { connect } from "@averyanalex/dfu-webusb";
-import type { DfuConnectOptions } from "@averyanalex/dfu-webusb";
-
-const options: DfuConnectOptions = {
-  interfaceNumber: 0,
-  alternateSetting: 0,
-  descriptor: {
-    canDownload: true,
-    canUpload: false,
-    manifestationTolerant: false,
-    willDetach: true,
-    detachTimeout: 255,
-    transferSize: 1024,
-    dfuVersion: [1, 16],
-  },
-};
-
-const session = await connect(device, options);
-```
-
-### Convenience: `requestAndConnect`
-
-Combines device selection, WASM initialization, and connection into a single call. Triggers the browser's USB permission prompt.
-
-```typescript
-import { requestAndConnect } from "@averyanalex/dfu-webusb";
-
-const session = await requestAndConnect({
-  filters: [{ vendorId: 0x0483 }],
-  interfaceNumber: 0,
-  alternateSetting: 0,
-  descriptor: {
-    canDownload: true,
-    canUpload: false,
-    manifestationTolerant: false,
-    willDetach: true,
-    detachTimeout: 255,
-    transferSize: 1024,
-    dfuVersion: [1, 16],
-  },
-});
-```
-
-### `DfuSession`
-
-The session object returned by `connect` or `requestAndConnect`.
-
-```typescript
-// Download firmware to the device
-await session.download(new Uint8Array(firmwareBuffer));
-
-// Release the underlying WASM resources when done
-session.dispose();
-```
-
-Call `dispose()` when you're finished with the session. After disposal, calling `download()` throws.
-
-### Helpers
-
-```typescript
-import { isWebUsbSupported, requestDevice } from "@averyanalex/dfu-webusb";
-
-// Check browser support before showing UI
-if (isWebUsbSupported()) {
-  const device = await requestDevice([{ vendorId: 0x0483 }]);
-  // ...
-}
-```
-
-### Exported symbols
+### Generated exports
 
 | Export | Kind | Description |
 |---|---|---|
-| `init` | function | Initialize the WASM module |
-| `connect` | function | Connect to an already-selected `USBDevice` |
-| `requestAndConnect` | function | Prompt, init, and connect in one call |
-| `requestDevice` | function | Thin wrapper around `navigator.usb.requestDevice` |
-| `isWebUsbSupported` | function | Returns `true` if WebUSB is available |
-| `DfuSession` | class | Firmware download session |
+| `default` | function | Initialize the WASM module |
+| `initSync` | function | Synchronous initialization helper generated by `wasm-bindgen` |
+| `connectUsbDevice` | function | Connect to an already-selected `USBDevice` |
+| `connectStm32DfuseDevice` | function | Connect to an STM32 ROM DfuSe bootloader with explicit STM32 defaults |
+| `DfuWebUsbSession` | class | Firmware download session with `download()` and `free()` |
 | `DfuDescriptor` | type | DFU functional descriptor fields |
-| `DfuConnectOptions` | type | Options for `connect()` |
-| `RequestAndConnectOptions` | type | Options for `requestAndConnect()` |
+| `DfuConnectOptions` | type | Options for `connectUsbDevice()` |
+| `stm32DfuVendorId` | function | Returns `0x0483` |
+| `stm32DfuProductId` | function | Returns `0xdf11` |
+| `stm32DfuDeviceFilter` | function | Returns `{ vendorId: 0x0483, productId: 0xdf11 }` for `requestDevice()` |
+| `isStm32DfuDevice` | function | Checks an already-selected `USBDevice` for `0483:df11` |
+| `stm32DfuseDescriptor` | function | Returns the default STM32 DfuSe functional descriptor |
+| `stm32DfuseConnectOptions` | function | Returns complete STM32 DfuSe `DfuConnectOptions` |
+
+Device selection and WebUSB support checks are intentionally left to the application:
+
+```typescript
+const isWebUsbSupported =
+  typeof navigator !== "undefined" && navigator.usb != null;
+```
 
 ## Example app
 
-A working Vite app lives in [`examples/basic`](../../examples/basic). It demonstrates the `init()` + `requestAndConnect()` flow with a connect button and status display.
-
-To run it locally:
+A working Vite app lives in [`examples/basic`](../../examples/basic).
 
 ```sh
 pnpm build
@@ -154,34 +128,20 @@ Then open `http://localhost:5173` in a Chromium-based browser (WebUSB requires C
 
 ## Testing
 
-### Smoke tests
-
-The repository includes Playwright smoke tests that verify the example app boots and the WASM module initializes without errors. These tests run in headless Chromium.
-
 ```sh
 pnpm build
 pnpm smoke:test
 ```
 
-**Important**: The smoke tests validate application startup only. They do not perform actual DFU firmware transfers and do not interact with real USB hardware. Full device-level DFU testing requires physical hardware and is not covered by the automated test suite.
-
-### Rust tests
-
-The underlying Rust crate has its own test suite:
-
-```sh
-cargo test
-```
+The smoke tests validate application startup only. They do not perform actual DFU firmware transfers or interact with real USB hardware.
 
 ## Packaging
-
-The package is structured for npm publishing but publish automation is not included. To produce a tarball:
 
 ```sh
 pnpm --filter @averyanalex/dfu-webusb pack
 ```
 
-The tarball contains `dist/` (compiled JS, TypeScript declarations, WASM binary) and this README.
+The tarball contains `dist/` (generated JS, TypeScript declarations, WASM binary) and this README.
 
 ## License
 

@@ -31,8 +31,21 @@ body {
 h1 {
   font-size: 1.5rem;
   font-weight: 700;
-  margin-bottom: 1rem;
+  margin-bottom: 0.5rem;
   letter-spacing: -0.02em;
+}
+
+.hint {
+  color: #666;
+  font-size: 0.85rem;
+  margin-bottom: 1rem;
+}
+
+code {
+  background: #f1f1f4;
+  border-radius: 0.25rem;
+  font-family: ui-monospace, sfmono-regular, consolas, monospace;
+  padding: 0.05rem 0.25rem;
 }
 
 [data-testid="status"] {
